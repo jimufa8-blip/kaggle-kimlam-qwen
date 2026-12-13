@@ -345,6 +345,19 @@ print("n_ctx =", p["default_generation_settings"]["n_ctx"])
 名字完全对不上时还会退化成「全盘找第一个 `*.gguf`」。
 还不行就跑 **Cell 1b 挂载诊断**，它把 `/kaggle/input` 的真实目录树打出来，照着改名字即可。
 
+**`quick tunnel provisioning failed with status 429: [10000] Tunnel request failed`**
+→ Cloudflare 对**匿名快速隧道**按出口 IP 限流，Kaggle 是共享 IP，重开几次就 429。
+现在的 Cell 6 会自动：cloudflared 重试 3 次（退避 30/60/90s）→ 降级 `localhost.run` →
+`serveo` → `pinggy`（都免账号、走 ssh）→ 每个通道拿到 URL 后从公网回打 `/v1/models` 验证。
+全失败也**不会终止 run**，`llama-server` 继续在 `localhost:8080` 跑着，过几分钟重跑 Cell 6 即可。
+
+想彻底摆脱 429：用 named tunnel（固定域名）。
+```python
+# 在 Cell 1 里加两行（可选）
+CF_TUNNEL_TOKEN = "eyJhIjoi..."          # cloudflared tunnel token
+CF_PUBLIC_URL   = "https://llm.example.com"
+```
+
 **`error while loading shared libraries: libcudart.so.12`**
 → llama.cpp 的 CUDA 构建在运行时要 `libcudart.so.12` / `libcublas.so.12` / `libcublasLt.so.12`。
 Kaggle 镜像里这些文件通常**在**，但没进 `LD_LIBRARY_PATH`，动态链接器就找不到。
