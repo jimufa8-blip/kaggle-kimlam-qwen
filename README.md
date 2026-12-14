@@ -352,11 +352,33 @@ print("n_ctx =", p["default_generation_settings"]["n_ctx"])
 全失败也**不会终止 run**，`llama-server` 继续在 `localhost:8080` 跑着，过几分钟重跑 Cell 6 即可。
 
 想彻底摆脱 429：用 named tunnel（固定域名）。
-```python
-# 在 Cell 1 里加两行（可选）
-CF_TUNNEL_TOKEN = "eyJhIjoi..."          # cloudflared tunnel token
-CF_PUBLIC_URL   = "https://llm.example.com"
+
+**一次性配置（本机操作一次即可）**
+
+```powershell
+winget install --id Cloudflare.cloudflared
+cloudflared tunnel login                                  # 浏览器里选中你的域名并 Authorize
+cloudflared tunnel create kaggle-llm                      # 记下 UUID
+cloudflared tunnel route dns kaggle-llm llm.你的域名.com   # 建 DNS CNAME（等价于面板里加 Public Hostname）
+cloudflared tunnel token kaggle-llm                       # 复制整串 eyJhIjoi...
 ```
+
+然后到 Cloudflare Zero Trust → **Networks → Tunnels → kaggle-llm → Public Hostname**，
+新增一条：Subdomain `llm`，Domain 选你的域名，Service Type **HTTP**，Service URL **localhost:8080**，Save。
+
+**Kaggle 侧：只存两个 Secret，不用改 Cell 1**
+
+Add-ons → Secrets 里添加并 Attach 到 notebook：
+
+| Label | Value |
+|---|---|
+| `CF_TUNNEL_TOKEN` | 上面那串 `eyJhIjoi...` |
+| `CF_PUBLIC_URL` | `https://llm.你的域名.com` |
+
+Cell 6 会**自动**从 Kaggle Secrets 读这两个值（读不到就回落到快速隧道 + 备用通道）。
+有 token 时它会跑 `cloudflared --no-autoupdate tunnel run --token ...`，然后**从公网回打
+`https://你的域名/v1/models` 轮询 60 秒**，通了才打印 URL。域名固定，以后客户端一直用它。
+注意：固定的是 URL，不是服务本身；Kaggle session 结束服务照样停，下次重跑 Cell 6 同一个域名就回来了。
 
 **`error while loading shared libraries: libcudart.so.12`**
 → llama.cpp 的 CUDA 构建在运行时要 `libcudart.so.12` / `libcublas.so.12` / `libcublasLt.so.12`。
